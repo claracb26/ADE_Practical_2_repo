@@ -1,0 +1,80 @@
+---
+title: "Practical 2 Data Analysis"
+output: html_document
+date: "2026-12-01"
+author: Clara Brown
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE)
+```
+
+```{r}
+#| label: install \-packages
+
+install.packages("readxl")
+
+```
+
+```{r}
+#| label: load-libraries
+
+library(readxl)
+library(dplyr)
+library(janitor)
+
+
+```
+
+
+```{r}
+#| label: read-data
+#| include: false
+summary_data <- read_excel("26-27_SummarySheet.xlsx", 
+                           sheet = "summary data")
+
+```
+
+```{r}
+#| label: make-dfs
+
+summary_data1 <- summary_data |>
+  filter(`...2` != "Mesocosm")
+
+mcsm_1_raw <- summary_data1 |>
+  select(`...1`:`...14`)
+
+mcsm_2_raw <- summary_data1 |>
+  select(`...1`, `...2`, `count...15`:`...26`)
+
+mscm_both_raw <- summary_data1 |> 
+  select(`...1`, `...2`, `count...27`:`...38`)
+
+
+```
+
+```{r}
+#| label: clean-dfs
+
+mcsm_1 <- mcsm_1_raw |>
+  rename(
+    'organisms_gen' = `...1`,
+    'organisms_spec' = `...2`,
+    'water_count' = `count...3`,
+    'sphagnum_count' = `...4`,
+    'sediment_count' = `...5`,
+    'all_count' = `...6`,
+    'water_p' = `p...7`,
+    'sphagnum_p' = `...8`,
+    'sediment_p' = `...9`,
+    'all_p' = `...10`,
+    'water_plnp' = `p.ln(p)...11`,
+    'sphagnum_plnp' = `...12`,
+    'sediment_plnp' = `...13`,
+    'all_plnp' = `...14`
+  ) |>
+  filter(organisms_gen != "Organisms")
+  
+
+```
+
