@@ -10,10 +10,10 @@ knitr::opts_chunk$set(echo = FALSE)
 ```
 
 ```{r}
-#| label: install \-packages
+#| label: install-packages
 
 install.packages("readxl")
-
+ins
 ```
 
 ```{r}
@@ -22,7 +22,9 @@ install.packages("readxl")
 library(readxl)
 library(dplyr)
 library(janitor)
-
+library(tidyr)
+library(tidyverse)
+library(vegan)
 
 ```
 
@@ -32,22 +34,28 @@ library(janitor)
 #| include: false
 summary_data <- read_excel("26-27_SummarySheet.xlsx", 
                            sheet = "summary data")
+microscope_lvl_data <- read_excel("26-27_SummarySheet.xlsx",
+                                  sheet = "Sheet1")
+collectors_df <- read_excel("26-27_SummarySheet.xlsx",
+                            sheet = "raw class data")
 
 ```
+
+## MESOCOSM BREAKDOWN 
 
 ```{r}
 #| label: make-dfs
 
-summary_data1 <- summary_data |>
-  filter(`...2` != "Mesocosm")
+#splitting big data frame with all the counts into mesocosms 1 and 2 and the 
+#combined data
 
-mcsm_1_raw <- summary_data1 |>
+mcsm_1_raw <- summary_data |>
   select(`...1`:`...14`)
 
-mcsm_2_raw <- summary_data1 |>
+mcsm_2_raw <- summary_data |>
   select(`...1`, `...2`, `count...15`:`...26`)
 
-mscm_both_raw <- summary_data1 |> 
+mcsm_both_raw <- summary_data |> 
   select(`...1`, `...2`, `count...27`:`...38`)
 
 
@@ -55,6 +63,8 @@ mscm_both_raw <- summary_data1 |>
 
 ```{r}
 #| label: clean-dfs
+
+# renaming columns to be accurate
 
 mcsm_1 <- mcsm_1_raw |>
   rename(
@@ -72,9 +82,402 @@ mcsm_1 <- mcsm_1_raw |>
     'sphagnum_plnp' = `...12`,
     'sediment_plnp' = `...13`,
     'all_plnp' = `...14`
-  ) |>
-  filter(organisms_gen != "Organisms")
+  )|>
+  mutate(
+    water_count = as.numeric(water_count),
+    sphagnum_count = as.numeric(sphagnum_count),
+    sediment_count = as.numeric(sediment_count))
   
+mcsm_2 <- mcsm_2_raw |>
+  rename(
+    'organisms_gen' = `...1`,
+    'organisms_spec' = `...2`,
+    'water_count' = `count...15`,
+    'sphagnum_count' = `...16`,
+    'sediment_count' = `...17`,
+    'all_count' = `...18`,
+    'water_p' = `p...19`,
+    'sphagnum_p' = `...20`,
+    'sediment_p' = `...21`,
+    'all_p' = `...22`,
+    'water_plnp' = `p.ln(p)...23`,
+    'sphagnum_plnp' = `...24`,
+    'sediment_plnp' = `...25`,
+    'all_plnp' = `...26`
+  ) |>
+  mutate(
+    water_count = as.numeric(water_count),
+    sphagnum_count = as.numeric(sphagnum_count),
+    sediment_count = as.numeric(sediment_count))
+
+mcsm_both <- mcsm_both_raw |>
+  rename(
+    'organisms_gen' = `...1`,
+    'organisms_spec' = `...2`,
+    'water_count' = `count...27`,
+    'sphagnum_count' = `...28`,
+    'sediment_count' = `...29`,
+    'all_count' = `...30`,
+    'water_p' = `p...31`,
+    'sphagnum_p' = `...32`,
+    'sediment_p' = `...33`,
+    'all_p' = `...34`,
+    'water_plnp' = `p.ln(p)...35`,
+    'sphagnum_plnp' = `...36`,
+    'sediment_plnp' = `...37`,
+    'all_plnp' = `...38`
+  ) |>
+  mutate(
+    water_count = as.numeric(water_count),
+    sphagnum_count = as.numeric(sphagnum_count),
+    sediment_count = as.numeric(sediment_count))
+  
+# removing top two rows which were the header identities
+mcsm_1    <- mcsm_1    |> slice(-(1:2))
+mcsm_2    <- mcsm_2    |> slice(-(1:2))
+mcsm_both <- mcsm_both |> slice(-(1:2))
+```
+
+
+```{r}
+#| label: clean-organism-names
+
+mcsm_1 <- mcsm_1 |>
+  fill(organisms_gen, .direction = "down")
+mcsm_2 <- mcsm_2 |>
+  fill(organisms_gen, .direction = "down")
+mcsm_both <- mcsm_both |>
+  fill(organisms_gen, .direction = "down")
+  
+add_taxon <- function(df) {
+  df |> unite("organism", organisms_gen, organisms_spec, sep = "_", remove = FALSE)
+}
+
+mcsm_1    <- add_taxon(mcsm_1)
+mcsm_2    <- add_taxon(mcsm_2)
+mcsm_both <- add_taxon(mcsm_both)
+```
+
+## RANK ABUNDANCE
+
+```{r}
+#| label: rank-abundance-data-both
+
+
+rank_abun_both <- mcsm_both |>
+  select(organism, water_count, sphagnum_count, sediment_count, all_count, 
+         water_p, sphagnum_p, sediment_p, all_p)
+
+
+rank_abun_both <- rank_abun_both |>
+  mutate(across(-organism, as.numeric)) |>
+  mutate(across(
+    c(water_count, sphagnum_count, sediment_count, all_count),
+    ~ min_rank(desc(.x)),
+    .names = "{.col}_rank"
+  ))
+
+rank_abun_both_long <- rank_abun_both |>
+  pivot_longer(
+    cols = -organism,
+    names_to = c("habitat", ".value"),
+    names_pattern = "^(water|sphagnum|sediment|all)_(count_rank|count|p)$"
+  ) |>
+  rename(rank = count_rank) |>
+  filter(count > 0)
+```
+
+
+```{r}
+#| label: rank-abundance-plot
+
+
+rank_abun_both_long|>
+  filter(habitat != "all") |>
+  ggplot(aes(rank, p, color = habitat)) +
+  geom_line() +
+  geom_point() +
+  scale_y_log10() +
+  #facet_wrap(~ habitat) +
+  labs(x = "Species rank", y = "Proportional abundance (log scale)") +
+  theme_classic()
+  
+
+rank_abun_both_long|>
+  filter(habitat == "all") |>
+  ggplot(aes(rank, p)) +
+  geom_line() +
+  geom_point() +
+  scale_y_log10() +
+  #facet_wrap(~ habitat) +
+  labs(x = "Species rank", y = "Proportional abundance (log scale)") +
+  theme_classic()
+```
+
+## ZOOM ANALYSIS
+
+```{r}
+#| label: df-microscope-zoom
+
+big_flage <- c("F. Euglena")
+small_flage <- c("Dinoflagellates")
+big_algae <- c("Colonial Type 2", "Colonial Type 4", "Colonial Filamentous")
+small_algae <- c("Colonial Type 1", "Colonial Type 3", "Single celled")
+big_desm <- c("Type 2", "Type 3", "Type 4", "Type 5", "Type 6")
+small_desm <- c("Type 1")
+
+microscope_lvl_data1 <- microscope_lvl_data |>
+  rename('group' = oraganism_gen ) |>
+  mutate(group = 
+           case_when(
+             group == "Amoebae" ~ "Amoeba",
+             group == "Tartigrades" ~ "Tardigrades",
+             TRUE ~ group
+           ))
+           
+          
+zoom_analysis <- mcsm_both |>
+  select(organisms_gen, organisms_spec, all_count) |>
+  mutate(
+    group = case_when(
+      organisms_spec %in% big_algae ~ "Big Algae",
+      organisms_spec %in% big_flage ~ "Big Flagellates",
+      organisms_spec %in% big_desm  ~ "Big Desmids",
+      organisms_spec %in% small_algae  ~ "Small Algae",
+      organisms_spec %in% small_flage  ~ "Small Flagellates",
+      organisms_spec %in% small_desm  ~ "Small Desmids",
+      TRUE ~ organisms_gen))
+
+zoom_analysis_full<- zoom_analysis |>
+  full_join(microscope_lvl_data1, by = "group") |>
+  slice(-(44:52), -(39:42)) |>
+  mutate(
+    microscope_X = case_when(
+      group == "Heliozoans" ~ 10, 
+      group == "Insect Larvae" ~ 10,
+      TRUE ~ microscope_X
+      )
+  )
 
 ```
 
+```{r} 
+#| label: plot-microscope
+
+plot_data <- zoom_analysis_full |>
+  mutate(all_count = as.numeric(all_count),
+         microscope_X = as.factor(microscope_X)) |>
+  group_by(microscope_X, group) |>
+  summarise(all_count = sum(all_count, na.rm = TRUE), .groups = "drop") |>
+  filter(group != "Total")
+
+plot_data |>
+  ggplot(aes(x = microscope_X, y = all_count, fill = microscope_X)) +
+  geom_col() +
+  labs(
+    x = "Zoom Required",
+    y = "Individual Count"
+  ) +
+  theme_minimal() +
+  theme(legend.position="none")
+
+
+```
+## NDMS ANALYSIS
+
+```{r}
+#| label: NDMS-data
+
+NDMS_long <- mcsm_both |>
+  select(organism, water_count, sphagnum_count, sediment_count) |>
+  slice(-(43:48)) |>
+  mutate(
+    water_count = as.numeric(water_count),
+    sphagnum_count = as.numeric(sphagnum_count),
+    sediment_count = as.numeric(sediment_count)
+  )
+comm_wide <- NDMS_long |>
+  pivot_longer(
+    cols = c(water_count, sphagnum_count, sediment_count),
+    names_to = "habitat",
+    values_to = "count"
+  ) |>
+  mutate(count = replace_na(count, 0)) |>
+  pivot_wider(
+    names_from = organism,
+    values_from = count,
+    values_fill = 0
+  ) 
+
+comm_wide_clean <- comm_wide |>
+  mutate(
+    habitat = case_when(
+      habitat == "water_count"    ~ "Water",
+      habitat == "sphagnum_count" ~ "Sphagnum",
+      habitat == "sediment_count" ~ "Sediment",
+      TRUE ~ habitat
+    )
+  )
+comm_mat <- comm_wide_clean |>
+  tibble::column_to_rownames("habitat") |>
+  as.matrix()
+
+```
+
+
+```{r}
+#| label: NDMS-plot
+#| include: false
+
+set.seed(42)
+nmds_fit <- metaMDS(comm_mat, distance = "bray", k = 2, trymax = 100)
+
+# Check stress
+nmds_fit$stress
+
+
+```
+
+```{r}
+#| label: NDMS-plot-2
+
+# Extract site scores and plot
+site_scores <- as.data.frame(scores(nmds_fit, display = "sites")) |>
+  tibble::rownames_to_column("habitat")
+
+ggplot(site_scores, aes(x = NMDS1, y = NMDS2, label = habitat)) +
+  geom_point(size = 4, color = "#2b6cb0") +
+  geom_text(vjust = -1.2, size = 4) +
+  labs(
+    title = "NMDS of Organism Counts by Habitat",
+    subtitle = paste("Stress =", round(nmds_fit$stress, 4))
+  ) +
+  theme_bw()
+
+```
+```{r}
+#| NDMS-plot-combined-data
+
+# 1. Tag each mesocosm and stack them into one long table
+comm_wide <- bind_rows(
+  mcsm_1 |>
+    select(organism, water_count, sphagnum_count, sediment_count) |>
+    slice(-(43:48)) |>
+    mutate(mesocosm = "Mesocosm 1"),
+  mcsm_2 |>
+    select(organism, water_count, sphagnum_count, sediment_count) |>
+    slice(-(43:48)) |>
+    mutate(mesocosm = "Mesocosm 2")
+) |>
+  pivot_longer(
+    cols = c(water_count, sphagnum_count, sediment_count),
+    names_to = "habitat",
+    values_to = "count"
+  ) |>
+  mutate(
+    count = replace_na(count, 0),
+    habitat = case_when(
+      habitat == "water_count"    ~ "Water",
+      habitat == "sphagnum_count" ~ "Sphagnum",
+      habitat == "sediment_count" ~ "Sediment",
+      TRUE ~ habitat
+    ),
+    sample_id = paste(mesocosm, habitat, sep = "_")
+  ) |>
+  group_by(sample_id, mesocosm, habitat, organism) |>
+  summarise(count = sum(count), .groups = "drop") |>
+  pivot_wider(
+    id_cols = c(sample_id, mesocosm, habitat),
+    names_from = organism,
+    values_from = count,
+    values_fill = 0
+  )
+
+# 2. Convert to numeric community matrix (6 rows: 2 mesocosms x 3 habitats)
+comm_mat <- comm_wide |>
+  select(-mesocosm, -habitat) |>
+  tibble::column_to_rownames("sample_id") |>
+  as.matrix()
+
+```
+
+
+```{r}
+#| label: NDMS-plot-combined-run
+#| include: false
+
+# 3. Run NMDS
+set.seed(42)
+nmds_fit <- metaMDS(comm_mat, distance = "bray", k = 2, trymax = 100)
+nmds_fit$stress
+
+```
+
+```{r}
+#| label: NDMS-plot-combined-plot
+
+site_scores <- as.data.frame(scores(nmds_fit, display = "sites")) |>
+  tibble::rownames_to_column("sample_id") |>
+  left_join(comm_wide |> select(sample_id, mesocosm, habitat), by = "sample_id")
+
+ggplot(site_scores, aes(x = NMDS1, y = NMDS2, color = habitat, shape = mesocosm)) +
+  geom_line(aes(group = habitat), color = "grey70", linewidth = 0.6) +
+  geom_point(size = 4) +
+  geom_text(aes(label = paste(mesocosm, habitat, sep = " - ")), vjust = -1.1, size = 3, show.legend = FALSE) +
+  labs(
+    title = "NMDS of Organism Counts by Habitat and Mesocosm",
+    subtitle = paste("Stress =", round(nmds_fit$stress, 4)),
+    color = "Habitat",
+    shape = "Mesocosm"
+  ) +
+  theme_bw()
+
+
+```
+## COLLECTORS CURVE AND RAREFACTION
+
+```{r}
+#| label: wrangle-data-1
+
+collectors_df1 <- collectors_df |>
+  slice(-(4:89)) |>
+  select(-`...1`) 
+  
+# 1. Grab row labels from the first column and transpose the rest
+row_labels <- collectors_df1[[1]]
+df_t <- as.data.frame(t(collectors_df1[, -1]), stringsAsFactors = FALSE)
+colnames(df_t) <- make.names(row_labels, unique = TRUE)
+
+# 2. Fill Team down across Quadrat 2 columns and convert numeric columns
+collectors_df_clean <- df_t |>
+  mutate(across(everything(), ~ na_if(trimws(.x), ""))) |>
+  fill(Team, .direction = "down") |>
+  mutate(
+    Quadrat = as.integer(Quadrat),
+    Cumulative.Unique.Species = as.numeric(Cumulative.Unique.Species),
+    Cumulative.Effort = as.numeric(Cumulative.Effort)
+  )|>
+  rownames_to_column("sample") |>
+  mutate(
+    Mesocosm = case_when(
+      startsWith(sample, "1") ~ "1", # or numeric 1 without quotes
+      startsWith(sample, "2") ~ "2",
+      TRUE ~ NA_character_
+    )
+  ) |>
+  filter(Team != "All") |>
+  select(Mesocosm, Team, Microhabitat, Quadrat, Cumulative.Unique.Species, Cumulative.Effort)
+
+```
+
+
+```{r} 
+#| label: water-curve
+
+collectors_df_clean |>
+  filter(Microhabitat == "Water") |>
+  ggplot(aes(x = Cumulative.Effort, y = Cumulative.Unique.Species, color = Mesocosm)) +
+  geom_point()
+
+
+```
